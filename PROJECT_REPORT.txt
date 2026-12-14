@@ -1,0 +1,1124 @@
+NETWORK CABLE PLANNER (MINIMUM SPANNING TREE)
+COMPLETE PROJECT REPORT
+==============================================
+
+1. PROJECT IDENTITY
+-------------------
+Project name: Network Cable Planner
+Base Java package: com.networkplanner
+Build tool: Apache Maven
+Backend framework: Spring Boot 2.7.18
+Programming language: Java (source compatibility set to Java 8)
+Template engine: Thymeleaf
+Database: MySQL
+ORM / persistence mechanism: Spring Data JPA with Hibernate
+Boilerplate reduction: Project Lombok
+Frontend: Server-rendered Thymeleaf pages, vanilla JavaScript, CSS, and SVG
+
+The application is an interactive educational and practical network-design tool.
+It lets an authenticated user place buildings on a visual canvas, connect those
+buildings with cable links, and calculate a minimum-cost network. The minimum
+spanning tree (MST) is visualized step by step using Kruskal's and Prim's
+algorithms. The app supports both a geometry-based automatic cable model and a
+manual weighted-graph model. Each account owns exactly one saved graph snapshot.
+
+
+2. PRIMARY PROBLEM SOLVED
+-------------------------
+Given a weighted, undirected graph G = (V, E), where:
+
+  V represents buildings, computers, villages, or other network endpoints; and
+  E represents possible cable connections with non-negative weights,
+
+the application finds a set of edges that connects all reachable vertices at
+the smallest total cable length/cost. A spanning tree for a connected graph has
+exactly |V| - 1 edges and contains no cycle. If the graph is disconnected, no
+spanning tree spanning every vertex exists. In that case the application builds
+and reports a minimum spanning forest: one cheapest tree per connected component.
+
+Weights represent meters of cable. A configurable rupees-per-meter rate converts
+the final length into an estimated currency cost.
+
+
+3. TECHNOLOGY CHOICES
+---------------------
+Spring Boot supplies the application server, dependency injection, web routing,
+JPA integration, and executable Maven build. Version 2.7.18 was selected to
+work with Java 8 source compatibility.
+
+Thymeleaf renders the login, registration, and planner pages on the server. The
+planner's dynamic interaction is handled by a small, framework-free JavaScript
+application. This keeps the project easy to explain in a Java/Spring Boot course
+and avoids a separate Node/React build pipeline.
+
+MySQL stores user records and a single saved graph per user. Hibernate creates
+or updates tables automatically during development.
+
+Lombok generates standard accessors, constructors, builders, and data methods.
+The Maven compiler configuration explicitly registers Lombok as an annotation
+processor. Lombok version 1.18.48 is used because it is compatible with the
+JDK installed in this workspace.
+
+Spring Security provides account login, password encryption, authorization, and
+logout handling. Passwords are stored with BCrypt hashes rather than plaintext.
+
+SVG is used for the canvas because it gives clear scalable edges, labels, and
+nodes without requiring a third-party drawing library or HTML canvas redraw code.
+
+
+4. DIRECTORY AND PACKAGE STRUCTURE
+----------------------------------
+The project follows a layered layout. The source tree is:
+
+pom.xml
+README.md
+PROJECT_REPORT.txt
+src/main/java/com/networkplanner/
+  NetworkCablePlannerApplication.java
+  app/
+    SecurityConfig.java
+  controller/
+    AuthController.java
+    PlannerController.java
+    GraphController.java
+  dto/
+    RegisterRequest.java
+    GraphSaveRequest.java
+    GraphResponse.java
+  entity/
+    AppUser.java
+    GraphSnapshot.java
+  mapper/
+    GraphMapper.java
+  model/
+    GraphNode.java
+    GraphEdge.java
+    Graph.java
+    AlgorithmResult.java
+  repository/
+    AppUserRepository.java
+    GraphSnapshotRepository.java
+  service/
+    CustomUserDetailsService.java
+    GraphService.java
+    UnionFind.java
+    MstService.java
+src/main/resources/
+  application.properties
+  templates/
+    login.html
+    register.html
+    planner.html
+  static/
+    css/planner.css
+    js/planner.js
+
+The responsibilities of the packages are:
+
+app
+  Application configuration. Currently contains the Spring Security policy.
+
+controller
+  HTTP entry points. Controllers do not directly access persistence internals.
+  They select a page template or forward an API call to an appropriate service.
+
+dto
+  Data Transfer Objects. These define the shape of data crossing HTTP boundaries
+  or being bound from forms, and keep external input separate from JPA entities.
+
+entity
+  Persistent JPA models mapped to MySQL tables.
+
+mapper
+  Serialization/deserialization boundary. It turns the client graph object into
+  JSON for database storage and turns stored JSON back into an object on read.
+
+model
+  In-memory graph and algorithm domain objects. These are intentionally separate
+  from database entities because a graph is saved as one JSON snapshot rather
+  than normalized into many node and edge database records.
+
+repository
+  Spring Data interfaces for database access. Spring generates their SQL-backed
+  implementations automatically at runtime.
+
+service
+  Business logic: user lookup, saved-graph ownership, MST computation, and the
+  union-find data structure.
+
+templates
+  Thymeleaf server-side HTML pages.
+
+static
+  Browser-delivered CSS and JavaScript.
+
+
+5. MAVEN BUILD FILE (pom.xml)
+-----------------------------
+The Maven coordinates are:
+
+  groupId:    com.networkplanner
+  artifactId: network-cable-planner
+  version:    1.0.0
+
+The project inherits dependency version management from
+spring-boot-starter-parent 2.7.18.
+
+Important dependencies are:
+
+1. spring-boot-starter-web
+   Provides Spring MVC, JSON conversion, embedded Tomcat, and REST support.
+
+2. spring-boot-starter-thymeleaf
+   Provides template rendering for HTML pages.
+
+3. spring-boot-starter-data-jpa
+   Provides JPA, Hibernate, transactions, and repository integration.
+
+4. spring-boot-starter-security
+   Protects the planner, supplies form login, and integrates UserDetailsService.
+
+5. spring-boot-starter-validation
+   Enables validation annotations on request/form objects.
+
+6. mysql:mysql-connector-java:8.0.33
+   JDBC driver used to communicate with MySQL.
+
+7. org.projectlombok:lombok:1.18.48
+   Generates getters, setters, constructors, builders, and similar methods.
+
+8. spring-boot-starter-test
+   Provides the baseline test framework for future unit/integration tests.
+
+The Maven Compiler Plugin includes Lombok in annotationProcessorPaths. This is
+important: adding Lombok only as a dependency is not always enough on modern JDKs
+because annotation processors may not be automatically discovered.
+
+
+6. APPLICATION CONFIGURATION
+----------------------------
+File: src/main/resources/application.properties
+
+The configured JDBC URL is:
+
+  jdbc:mysql://localhost:3306/network_planner?createDatabaseIfNotExist=true&
+  useSSL=false&allowPublicKeyRetrieval=true&serverTimezone=Asia/Kolkata
+
+Configuration details:
+
+  spring.datasource.username=root
+  spring.datasource.password=root
+
+The database name is network_planner. The createDatabaseIfNotExist=true option
+asks MySQL to create it if the MySQL user has the required permission.
+
+  spring.jpa.hibernate.ddl-auto=update
+
+This tells Hibernate to create/update the entity tables while preserving existing
+development data where possible. This setting is convenient for development.
+For production, database migrations such as Flyway or Liquibase are preferable.
+
+  spring.jpa.show-sql=false
+
+SQL statements are not printed into the console by default.
+
+  spring.thymeleaf.cache=false
+
+Template caching is disabled for convenient development-time HTML edits. A
+production deployment should normally enable caching.
+
+  server.error.include-message=always
+
+Error messages are included in responses. This is convenient while developing,
+but a more restrictive production error policy is recommended.
+
+
+7. APPLICATION ENTRY POINT
+--------------------------
+File: NetworkCablePlannerApplication.java
+
+@SpringBootApplication is the main convenience annotation. It enables component
+scanning, auto-configuration, and configuration-property support. The main
+method calls SpringApplication.run(...), which starts the embedded web server
+and creates the Spring application context.
+
+Because all code is inside com.networkplanner or a child package, the component
+scan automatically finds controllers, services, repositories, and configuration.
+
+
+8. DATABASE ENTITIES
+--------------------
+
+8.1 AppUser entity
+File: entity/AppUser.java
+Table: app_users
+
+Fields:
+
+  id
+    Long primary key. Generated by the database with IDENTITY strategy.
+
+  username
+    Non-null, unique string of at most 50 characters. It identifies the account
+    when a user logs in.
+
+  password
+    Non-null string containing the BCrypt-hashed password. It is never intended
+    to contain a plaintext password after registration.
+
+Lombok annotations provide getters, setters, no-argument constructor,
+all-argument constructor, and builder support.
+
+8.2 GraphSnapshot entity
+File: entity/GraphSnapshot.java
+Table: graph_snapshots
+
+Fields:
+
+  id
+    Generated Long primary key.
+
+  user
+    A mandatory @OneToOne relationship to AppUser. The user_id join column is
+    unique, enforcing the requirement that each account has at most one graph.
+
+  graphJson
+    A large-object text column that contains the entire client graph as JSON.
+    It contains node positions, manual edges, and the graph mode.
+
+  updatedAt
+    LocalDateTime recording the save time.
+
+Using an atomic JSON snapshot has practical benefits for this project:
+
+  - one save operation writes the complete graph consistently;
+  - no partially saved node/edge set can result from a failed multi-table save;
+  - canvas coordinates and the selected graph mode are saved naturally;
+  - the database schema stays compact.
+
+A normalized Node/Edge table design would be appropriate if graph records needed
+independent SQL analytics, sharing, version history, or multi-user collaboration.
+
+
+9. REPOSITORIES
+---------------
+
+9.1 AppUserRepository
+File: repository/AppUserRepository.java
+
+Extends JpaRepository<AppUser, Long>. It obtains standard methods such as save,
+findById, findAll, and deleteById. It adds:
+
+  Optional<AppUser> findByUsername(String username)
+
+Spring Data derives the query from the method name.
+
+9.2 GraphSnapshotRepository
+File: repository/GraphSnapshotRepository.java
+
+Extends JpaRepository<GraphSnapshot, Long> and adds:
+
+  Optional<GraphSnapshot> findByUser(AppUser user)
+
+The one-to-one database constraint and this repository method make it simple to
+load or replace a user's one current graph.
+
+
+10. DATA TRANSFER OBJECTS
+-------------------------
+
+10.1 RegisterRequest
+File: dto/RegisterRequest.java
+
+Fields:
+  username: must not be blank; length 3 through 50
+  password: must not be blank; length 4 through 100
+
+This object is bound from the registration form. The controller additionally
+checks that the username is not already present before saving an account.
+
+10.2 GraphSaveRequest
+File: dto/GraphSaveRequest.java
+
+Has one non-null field called graph. It accepts the object posted from the
+browser. Keeping it as Object preserves the UI-specific snapshot structure.
+
+10.3 GraphResponse
+File: dto/GraphResponse.java
+
+Has:
+  graph: the saved graph object, or null if one has not yet been saved
+  updatedAt: ISO-formatted save time, or null if no saved graph exists
+
+
+11. GRAPH DOMAIN MODELS
+-----------------------
+
+11.1 GraphNode
+File: model/GraphNode.java
+
+Fields:
+  id: String node identifier, for example A, B, C, ..., AA
+  x:  horizontal SVG coordinate
+  y:  vertical SVG coordinate
+
+11.2 GraphEdge
+File: model/GraphEdge.java
+
+Fields:
+  source: source node ID
+  target: target node ID
+  weight: non-negative edge weight in meters
+
+Even though source and target fields have an ordering, the application treats
+every cable edge as undirected.
+
+11.3 Graph
+File: model/Graph.java
+
+Contains a list of nodes and a list of edges. The default constructor starts both
+lists as empty ArrayLists so an empty graph is valid.
+
+11.4 AlgorithmResult
+File: model/AlgorithmResult.java
+
+Represents a server-side algorithm response. It holds:
+
+  algorithm       name of the algorithm
+  chosenEdges     edges selected for the tree/forest
+  totalWeight     sum of selected weights
+  considered      count of inspected candidates
+  rejected        count of candidates rejected due to cycles
+  spanning        true when a spanning tree exists for the input
+  runtimeNanos    elapsed service-side runtime in nanoseconds
+
+The frontend currently performs its own detailed visual sequence so it can
+animate one browser step at a time. The REST endpoints expose equivalent Java
+implementations for future API clients or a server-driven visualization.
+
+
+12. MAPPER LAYER
+----------------
+File: mapper/GraphMapper.java
+
+GraphMapper receives Spring's ObjectMapper through constructor injection.
+
+Methods:
+
+  toJson(Object graph)
+    Serializes an object to JSON before it is stored in GraphSnapshot.graphJson.
+
+  fromJson(String json)
+    Deserializes a JSON value into the strongly typed Graph model.
+
+  treeFromJson(String json)
+    Deserializes saved JSON generically as an Object. This is used by graph
+    persistence because the saved browser object also carries mode/manualEdges.
+
+On invalid JSON, the mapper wraps Jackson's checked exception in an
+IllegalArgumentException with an application-level message.
+
+
+13. AUTHENTICATION AND AUTHORIZATION
+------------------------------------
+
+13.1 CustomUserDetailsService
+File: service/CustomUserDetailsService.java
+
+Spring Security calls loadUserByUsername during login. The service looks up the
+user with AppUserRepository. If no matching user exists, it throws
+UsernameNotFoundException. If found, it creates Spring Security's UserDetails
+with the stored password hash and the role USER.
+
+13.2 SecurityConfig
+File: app/SecurityConfig.java
+
+SecurityConfig defines:
+
+  PasswordEncoder passwordEncoder()
+    Creates BCryptPasswordEncoder. Registration encodes passwords through this
+    bean, and Spring Security compares login passwords using the same encoder.
+
+  SecurityFilterChain filterChain(...)
+    Permits anonymous access to /register, /css/**, and /js/**.
+    Requires authentication for all remaining paths, including / and /api/**.
+    Uses the custom /login page.
+    Redirects a successful login to /.
+    Enables normal form logout.
+
+CSRF protection is disabled in the current configuration so that the plain
+JavaScript fetch request to PUT /api/graph works without adding a token to every
+request. For a public or production deployment, CSRF should be re-enabled and a
+CSRF token should be emitted by Thymeleaf then attached by planner.js.
+
+13.3 Registration flow
+File: controller/AuthController.java
+
+GET /register returns the registration page and an empty RegisterRequest form.
+POST /register verifies that the username is unused, hashes the password, saves
+the AppUser, then redirects to /login?registered.
+
+GET /login returns the custom login page. Spring Security handles the actual
+POST /login authentication request.
+
+
+14. PAGE CONTROLLERS AND REST API
+---------------------------------
+
+14.1 PlannerController
+File: controller/PlannerController.java
+
+GET / returns the planner template. Security requires an authenticated account
+before a browser may reach this endpoint.
+
+14.2 GraphController
+File: controller/GraphController.java
+
+Base path: /api
+
+GET /api/graph
+  Loads the current authenticated user's one graph snapshot.
+
+PUT /api/graph
+  Receives GraphSaveRequest JSON and overwrites/creates the graph associated
+  with the logged-in account. A user cannot save into another account because
+  ownership comes from Authentication.getName(), not a client-supplied user ID.
+
+POST /api/algorithms/kruskal
+  Accepts a Graph object and returns Java's Kruskal AlgorithmResult.
+
+POST /api/algorithms/prim
+  Accepts a JSON body with graph and startNode. It returns Java's Prim result.
+
+The nested PrimRequest DTO is scoped inside GraphController because it is only
+used by that one endpoint.
+
+
+15. GRAPH PERSISTENCE SERVICE
+-----------------------------
+File: service/GraphService.java
+
+save(username, request) operates transactionally:
+
+  1. Retrieve the user by authenticated username.
+  2. Look for that user's GraphSnapshot.
+  3. If none exists, create a new snapshot associated with that user.
+  4. Serialize request.graph to JSON.
+  5. Set updatedAt to LocalDateTime.now().
+  6. Save the snapshot through the repository.
+  7. Return the original graph and timestamp.
+
+load(username) is read-only transactional:
+
+  1. Find the authenticated user.
+  2. Find their GraphSnapshot.
+  3. If one exists, deserialize the JSON to a generic object and return it.
+  4. Otherwise return GraphResponse(null, null).
+
+
+16. UNION-FIND / DISJOINT SET
+-----------------------------
+File: service/UnionFind.java
+
+Kruskal's algorithm needs a fast way to answer: "Are these two endpoints already
+in the same connected component?" Union-Find supplies this.
+
+Internal state:
+
+  parent: map from each node ID to a representative parent ID
+  rank:   map storing an approximate tree height
+
+find(x):
+  Returns x's set representative. If x is not its own parent, it recursively
+  finds the root and stores that root directly in parent[x]. This is path
+  compression. Future lookups of x become extremely fast.
+
+union(a, b):
+  Finds both roots. If roots match, adding the edge would create a cycle and it
+  returns false. Otherwise it attaches the lower-rank root below the higher-rank
+  root. On tied ranks it increments the chosen root's rank and returns true.
+
+Path compression plus union by rank gives near-constant amortized time per
+operation, commonly described as O(alpha(V)), where alpha is inverse Ackermann.
+
+
+17. SERVER-SIDE KRUSKAL ALGORITHM
+---------------------------------
+File: service/MstService.java, method kruskal(Graph g)
+
+Process:
+
+  1. Record start time in nanoseconds.
+  2. Collect all node IDs.
+  3. Copy and sort graph edges using deterministic edge order.
+  4. Initialize UnionFind with all node IDs.
+  5. Examine each edge from lightest to heaviest.
+  6. If union(source, target) succeeds, add the edge to chosenEdges.
+  7. If union fails, increment rejected because the edge closes a cycle.
+  8. Sum the chosen edge weights and report if chosen edge count equals V - 1.
+
+Time complexity:
+
+  Sorting dominates at O(E log E). Union-Find work is nearly linear after sort.
+
+Deterministic tie-breaking:
+
+Edges are ordered first by numeric weight, then by a canonical endpoint key.
+The canonical key sorts the two endpoint labels before joining them with '|'.
+Thus A--B and B--A compare identically. Equal weights produce a repeatable tree
+selection order rather than varying from run to run.
+
+
+18. SERVER-SIDE PRIM ALGORITHM
+------------------------------
+File: service/MstService.java, method prim(Graph g, String startId)
+
+Process:
+
+  1. Record start time.
+  2. Return an empty result immediately for an empty graph.
+  3. Choose the requested start node; use the first node if no start was given.
+  4. Add the start node to the seen/tree set.
+  5. Repeatedly inspect every edge crossing from seen to unseen.
+  6. Choose the lightest crossing edge by the same deterministic comparator.
+  7. Add it to chosenEdges and insert its unseen endpoint into seen.
+  8. Stop when no crossing edge remains.
+
+The implementation is simple and transparent for study. It scans all edges each
+round rather than storing an explicit PriorityQueue. The project description's
+conceptual Prim complexity with a binary min-heap is O(E log V). A future
+optimization can replace this scan with adjacency lists and PriorityQueue.
+
+For disconnected graphs, Prim stops after the component containing the start
+node. The browser's Kruskal visualization is the clearest full minimum-forest
+view because it considers all components.
+
+
+19. FRONTEND PAGE LAYOUT
+------------------------
+File: templates/planner.html
+
+The planner page contains three major regions.
+
+19.1 Header
+  Displays the project name and description. Includes a POST logout form.
+
+19.2 Workspace
+  Left: SVG graph canvas.
+  Right: graph-input and algorithm controls.
+
+19.3 Bottom result section
+  Results card: MST/forest status, current total meters, estimated rupee cost,
+  considered-step progress, and selected edge order.
+
+  Algorithm steps card: each considered edge is listed and marked accepted or
+  rejected. The current not-yet-advanced step is highlighted.
+
+  Comparison and theory card: current-browser runtime measurement and concise
+  explanations of complexity, cut property, and cycle property.
+
+Controls included in the right panel:
+
+  Mode selector
+    Auto - Euclidean distance
+    Manual - draw cable
+
+  Cost per meter input
+  Add Node button
+  Delete Node button
+  Clear button
+  Sample (6) button
+  Sample (12) button
+  Random Graph button
+  Algorithm selector: Kruskal's, Prim's, Both
+  Prim start-node selector
+  Step button
+  Auto-play / Pause button
+  Reset button
+  Animation speed slider
+  Save my graph button
+
+
+20. STYLING DETAILS
+-------------------
+File: static/css/planner.css
+
+The stylesheet uses CSS custom properties for the principal colors:
+
+  --ink     dark text
+  --muted   secondary text
+  --paper   page background
+  --line    borders
+  --blue    action/node color
+  --green   accepted MST edge color
+  --red     rejected cycle edge color
+  --yellow  current/frontier-related highlight
+
+The main workspace is a two-column grid: flexible canvas on the left and a
+280-pixel control panel on the right. The lower result area is a three-column
+grid. A media query converts both to a single column below 900 pixels wide.
+
+The SVG canvas has a faint 25-pixel grid background. Visual edge classes are:
+
+  edge             normal gray cable
+  edge.accepted    thick green chosen cable
+  edge.rejected    dashed red cycle-forming cable
+  edge.frontier    reserved yellow frontier class
+
+Nodes are blue circles, the selected node is red, and white labels are centered
+inside their circles.
+
+
+21. FRONTEND GRAPH STATE
+------------------------
+File: static/js/planner.js
+
+The JavaScript module uses an immediately invoked function expression (IIFE) to
+avoid leaking internal variables into window/global scope.
+
+Important mutable state variables are:
+
+  nodes
+    Array of { id, x, y } objects.
+
+  manualEdges
+    Array of { source, target, weight } objects used only in manual mode.
+
+  selected
+    Current selected node ID. It is used for deletion and the first endpoint of
+    a manual edge.
+
+  drag
+    Node ID currently being moved in auto mode.
+
+  run
+    Current algorithm-run object containing visual steps, and for Both mode,
+    independently computed Kruskal and Prim step arrays.
+
+  index
+    Number of steps already revealed/processed in the visible run.
+
+  timer
+    setInterval handle used for autoplay. Null means autoplay is stopped.
+
+
+22. NODE LABELING
+-----------------
+The label(i) helper generates spreadsheet-style labels:
+
+  0 -> A
+  1 -> B
+  ...
+  25 -> Z
+  26 -> AA
+  27 -> AB
+
+This lets the application label up to 702 initial node positions without numeric
+labels. The node cap protects the SVG UI from unreasonable accidental input.
+
+
+23. AUTO GRAPH MODE
+-------------------
+In Auto mode, the graph is complete. For every unique pair of nodes (u, v),
+the app creates exactly one edge with:
+
+  weight = rounded Euclidean distance between the node coordinates
+
+The formula is:
+
+  sqrt((x2 - x1)^2 + (y2 - y1)^2)
+
+The result is rounded to one decimal place. The current SVG coordinate scale is
+treated as meters for the UI's practical estimate. This is a simple direct model
+that can later be changed to add a configurable scale factor.
+
+Because every pair is connected in auto mode, a graph with at least one node is
+connected and an MST always exists.
+
+
+24. MANUAL GRAPH MODE
+---------------------
+Manual mode supports non-geometric cable costs. It lets the user add a cable by:
+
+  1. Click/tap the first node.
+  2. Click/tap a different node.
+  3. Enter a non-negative weight in the prompted input.
+
+The code creates a canonical endpoint key, such as A|B. Before inserting an
+edge, it checks all existing manual edges with the same canonical key. This
+prevents duplicate A--B / B--A cable connections.
+
+Clicking an empty portion of the SVG canvas still adds a new node in either
+mode. In auto mode, dragging a node changes its coordinates and recalculates all
+distances. In manual mode, cable weights remain explicit user input.
+
+
+25. SVG RENDERING PROCESS
+-------------------------
+The render() function reconstructs the SVG layers after each relevant change.
+
+1. It calls graph() to get the active graph.
+2. It creates a map of states for the already revealed run steps.
+3. It clears edge and node SVG group content.
+4. It renders each edge as an SVG line with a weight label at its midpoint.
+5. It renders each node as an SVG circle and a centered text label.
+6. It refreshes the Prim start-node selector.
+
+The graph helper returns:
+
+  Auto mode: all pairwise Euclidean edges generated from node positions.
+  Manual mode: a copied manualEdges array.
+
+Re-rendering from state keeps the code predictable: the visible diagram is always
+derived from current data rather than being modified by many isolated DOM edits.
+
+
+26. NODE INTERACTION
+--------------------
+Auto mode behavior:
+
+  - Click empty canvas: place a node at click coordinates.
+  - Pointer down on a node: select it and begin pointer capture for dragging.
+  - Pointer move: update its x/y position.
+  - Pointer up: finish drag.
+
+Manual mode behavior:
+
+  - Pointer down on first node: select it.
+  - Pointer down on another node: request an edge weight and add it if valid.
+  - The user cannot add a duplicate undirected edge.
+
+Delete Node removes the currently selected node. It also removes every manual
+edge incident on that node. Any active visual algorithm run is cleared because
+the graph changed.
+
+Clear deletes all nodes, all manual edges, selection, and run state.
+
+
+27. SAMPLE AND RANDOM GRAPH GENERATION
+--------------------------------------
+Sample (6) and Sample (12) create graphs with 6 or 12 randomized node positions.
+When manual mode is selected, samples also get a connected path of edges plus
+some skip links. This produces a usable manually weighted sample graph.
+
+Random Graph prompts for an integer from 2 to 100 and creates that many random
+node positions. In auto mode the graph is automatically dense because all pairs
+are connected. In manual mode it begins with random nodes and no cables, so the
+user can demonstrate disconnected-graph behavior or add chosen cables.
+
+
+28. BROWSER KRUSKAL VISUALIZATION
+---------------------------------
+The getKruskal(g) JavaScript function creates a detailed event sequence.
+
+It:
+
+  1. Creates browser-side parent and rank structures.
+  2. Sorts edges by weight and canonical endpoint key.
+  3. Evaluates every edge in sorted order.
+  4. Adds an accepted step when union succeeds.
+  5. Adds a rejected step with note "rejected: forms a cycle" when both
+     endpoints already belong to the same component.
+
+This gives an explicit step for every accepted and rejected candidate, satisfying
+the requirement that one-step mode reveals rejected cycle edges as well as tree
+edges.
+
+
+29. BROWSER PRIM VISUALIZATION
+------------------------------
+The getPrim(g) JavaScript function:
+
+  1. Begins at the currently selected start node, or first node.
+  2. Keeps a set of nodes already in the growing tree.
+  3. Filters edges where exactly one endpoint is in the tree.
+  4. Sorts candidates deterministically.
+  5. Accepts the cheapest crossing edge and adds the new endpoint.
+  6. Stops when no crossing edge exists.
+
+Each accepted step is labeled "accepted (cheapest frontier edge)". The SVG uses
+green for selected tree edges. The CSS includes a yellow frontier visual class,
+which is available for a future enhanced version that renders all currently
+eligible Prim candidates simultaneously before choosing one.
+
+
+30. ALGORITHM RUN CONTROLS
+--------------------------
+startRun():
+  Builds the current graph, computes Kruskal and Prim step arrays, chooses the
+  requested visible array, resets index to zero, displays initial results, and
+  creates a small browser runtime benchmark.
+
+Step button:
+  Calls next(). If no run exists, next starts one. It increments index by one,
+  refreshes result text, and redraws the SVG edge state.
+
+Auto-play button:
+  Starts a setInterval based on the speed slider. The button label becomes Pause.
+  When the sequence completes or Pause is pressed, the interval is cleared.
+
+Reset button:
+  Stops autoplay and removes the current algorithm sequence while preserving the
+  graph itself.
+
+Any graph-changing action also clears the active sequence because an old MST is
+not valid after a node, position, edge, or mode change.
+
+
+31. RESULT CALCULATION AND STATUS
+---------------------------------
+show() derives visible results from steps up to the current index.
+
+It calculates:
+
+  picked edges
+    All currently revealed accepted steps.
+
+  total length
+    Sum of picked edge weights in meters.
+
+  estimated cost
+    total length multiplied by current cost-per-meter input.
+
+  connected/spanning status
+    A graph with zero or one node is regarded as trivially spanning. Otherwise,
+    a visible run has a spanning tree when its final accepted edge count equals
+    V - 1. If it does not, the UI displays "Minimum spanning forest" and
+    "no spanning tree exists."
+
+  selected-edge list
+    Ordered list in the exact selection order.
+
+  considered progress
+    Count currently revealed versus total steps.
+
+For Both mode, the UI computes final Kruskal and Prim totals and displays them
+together. Equal totals are reported as "same optimal weight." Different edge
+sets can still be equally optimal when multiple edges have equal weights; the
+deterministic ordering reduces but does not remove this theoretical possibility.
+
+
+32. RUNTIME COMPARISON
+----------------------
+The current implementation measures JavaScript execution time for the current
+graph using performance.now(). It runs both browser implementations and displays
+their millisecond timing values in the Comparison & theory panel.
+
+The interface additionally documents:
+
+  Kruskal theoretical complexity: O(E log E)
+  Prim with a min-heap theoretical complexity: O(E log V)
+
+It explains the usual practical guidance:
+
+  - Kruskal is convenient for sparse graphs because its core is global edge sort.
+  - Heap-based Prim is often attractive for dense graphs with adjacency lists.
+
+The user requirement mentions benchmark cases of 10, 50, 100, 200, and 500
+nodes for both sparse and dense graphs. The current UI provides random graph
+generation and per-current-graph timing as a foundation. A future benchmark
+module should generate reproducible sparse/dense inputs for each requested size,
+call both server-side algorithms, record results, and render a multi-series line
+or bar chart. This is intentionally noted as an enhancement rather than claiming
+the present simple timing card is a full five-size chart suite.
+
+
+33. GRAPH SAVE/LOAD FLOW
+------------------------
+On page startup, planner.js does:
+
+  GET /api/graph
+
+If GraphResponse.graph is non-null, it restores:
+
+  nodes
+  manualEdges
+  selected graph mode
+
+It then renders the restored graph and shows a loaded status message.
+
+When the user presses Save my graph, the browser sends:
+
+  PUT /api/graph
+  Content-Type: application/json
+  body: { graph: { nodes, manualEdges, mode } }
+
+The backend saves the JSON under the authenticated account. A successful response
+changes the UI status to "Saved to your account." Since the user ID is derived
+from the authenticated security context, two accounts do not overwrite each
+other's saved graph.
+
+
+34. EDGE CASE HANDLING
+----------------------
+
+Empty graph:
+  The run request displays "Add at least one node." No algorithm error occurs.
+
+Single node:
+  The algorithm produces zero selected edges. It is treated as a trivially valid
+  spanning tree with total weight zero.
+
+Two nodes:
+  Auto mode creates one connection. Manual mode succeeds if a user creates one.
+
+Disconnected manual graph:
+  Kruskal accepts cheapest non-cycle edges in every component. Because accepted
+  edge count is lower than V - 1, the UI calls it a minimum spanning forest and
+  clearly says that no spanning tree exists.
+
+Equal edge weights:
+  Both Java and JavaScript order edges using weight followed by canonical
+  endpoints. This gives predictable and repeatable selection order.
+
+Duplicate manual edges:
+  A canonical source/target key check prevents a second edge between the same
+  unordered node pair.
+
+Cycle prevention:
+  Kruskal uses union-find. An edge whose endpoints already share a root is
+  rejected. Therefore accepted edges do not create a cycle.
+
+Node deletion:
+  Incident manual edges are removed along with the node to avoid dangling edge
+  endpoints.
+
+
+35. CORRECTNESS RELATION TO MST THEORY
+--------------------------------------
+Kruskal is correct because it repeatedly adds the cheapest edge connecting two
+different components. At each stage that edge is safe by the cut property:
+among edges crossing a cut, a minimum-weight edge can belong to an MST.
+
+Prim is correct because it grows a connected tree and repeatedly takes the
+lightest edge crossing the cut between the current tree and all remaining nodes.
+That is the same cut-property argument.
+
+The cycle property says that in any cycle, an edge heavier than all alternatives
+cannot be necessary in every MST. Kruskal's union-find rejection realizes the
+practical version of this principle: once endpoints are already connected, the
+candidate completes a cycle and may be left out.
+
+For a connected graph, either algorithm selects V - 1 accepted edges without
+cycles. A forest with V - 1 acyclic edges is a tree, so the resulting network is
+a valid MST. Equal total weights between Kruskal and Prim are a practical
+cross-check that both implementations calculated the same optimal cost.
+
+
+36. VERIFICATION PERFORMED
+-------------------------
+The project was compiled with:
+
+  mvn test -q
+
+The Maven build completed successfully. There are currently no custom JUnit test
+classes, so the command's purpose at this stage is compilation, dependency,
+annotation-processing, and baseline test lifecycle verification.
+
+The build emits a warning from Lombok concerning a terminally deprecated
+sun.misc.Unsafe method in the installed JDK. This warning does not prevent
+compilation. It comes from Lombok internals, not from application algorithm code.
+
+
+37. HOW TO RUN THE APPLICATION
+------------------------------
+Prerequisites:
+
+  - A local MySQL server running on localhost port 3306.
+  - A MySQL root account whose password is root, matching application.properties.
+  - Java and Maven available in PATH.
+
+Steps:
+
+  1. Open a terminal in the project root.
+  2. Ensure MySQL is running.
+  3. Run: mvn spring-boot:run
+  4. Wait for the embedded server to start.
+  5. Open http://localhost:8080 in a browser.
+  6. Select Create an account.
+  7. Register a username and password.
+  8. Sign in.
+  9. Add nodes or load a sample.
+ 10. Select Auto or Manual graph mode.
+ 11. Choose Kruskal's, Prim's, or Both.
+ 12. Use Step or Auto-play to view the process.
+ 13. Press Save my graph to persist the work to MySQL.
+
+
+38. SECURITY AND DEPLOYMENT NOTES
+---------------------------------
+This project is suitable as a development/course project baseline. Before a
+public deployment, improve the following:
+
+  - Move database credentials out of version-controlled application.properties.
+    Use environment variables, secrets, or externalized production configuration.
+
+  - Re-enable CSRF protection and include a CSRF token in JavaScript PUT/POST
+    requests.
+
+  - Enable Thymeleaf caching in production.
+
+  - Change Hibernate ddl-auto from update to validated migrations via Flyway or
+    Liquibase.
+
+  - Add validation that every submitted edge references a known node and weights
+    are finite and non-negative before processing server-side algorithms.
+
+  - Add rate limits, password-strength rules, account recovery, and audit logs
+    if real users will access the system.
+
+  - Consider moving browser algorithm state to server-generated event sequences
+    if algorithm calculations must be trusted or datasets become large.
+
+
+39. SUGGESTED NEXT ENHANCEMENTS
+-------------------------------
+
+1. Full benchmark dashboard
+   Generate deterministic sparse/dense graphs of 10, 50, 100, 200, and 500
+   nodes, execute both Java algorithms several times, average timings, and show
+   a chart. For the 500-node auto complete graph, carefully control graph size
+   because it contains 124,750 edges.
+
+2. True heap-based Java Prim implementation
+   Introduce adjacency lists and PriorityQueue<GraphEdge> so the implementation
+   directly demonstrates O(E log V) behavior, not merely the textbook complexity.
+
+3. Server-generated animation event API
+   Return per-edge considered/accepted/rejected events from Java. This makes the
+   visualizer use the same exact algorithm implementation as the backend API.
+
+4. Saved graph history
+   Replace the one-to-one snapshot relationship with a one-to-many version table
+   so users can name, revisit, compare, and restore multiple designs.
+
+5. Scale control
+   Add a meters-per-SVG-unit control so users can model a campus map more
+   accurately.
+
+6. Accessibility
+   Add keyboard node selection, keyboard edge creation, higher-contrast themes,
+   descriptive SVG ARIA labels per node/edge, and an alternatives table view.
+
+7. Automated testing
+   Add unit tests for UnionFind, Kruskal, Prim, equal-weight ordering, disconnected
+   graphs, one-node/two-node graphs, duplicate-edge rejection, and API ownership.
+
+8. Formal error response layer
+   Add @ControllerAdvice with structured validation and algorithm errors.
+
+
+40. FINAL IMPLEMENTATION SUMMARY
+--------------------------------
+The Network Cable Planner is a complete Spring Boot foundation for visualizing
+minimum spanning trees. It has separate package layers, user authentication,
+MySQL persistence, a responsive Thymeleaf UI, an SVG editor, manual/automatic
+edge creation, deterministic Kruskal and Prim logic, step-by-step visualization,
+MST/forest feedback, and cost estimation.
+
+The source organization is intentionally clean and expandable. Domain graph
+models are separated from entities, algorithm logic is separated from HTTP
+controllers, JSON storage is centralized in a mapper, and all user graph writes
+are scoped to the currently authenticated user. The app provides both a useful
+demonstration of DAA minimum-spanning-tree concepts and a practical base for a
+larger network planning system.

@@ -1,0 +1,3 @@
+package com.networkplanner.service;
+import java.util.*;
+public class UnionFind { private final Map<String,String> parent=new HashMap<>(); private final Map<String,Integer> rank=new HashMap<>(); public UnionFind(Collection<String> ids){for(String id:ids){parent.put(id,id);rank.put(id,0);}} public String find(String x){if(!parent.get(x).equals(x))parent.put(x,find(parent.get(x)));return parent.get(x);} public boolean union(String a,String b){a=find(a);b=find(b);if(a.equals(b))return false;if(rank.get(a)<rank.get(b)){String t=a;a=b;b=t;}parent.put(b,a);if(rank.get(a).equals(rank.get(b)))rank.put(a,rank.get(a)+1);return true;} }
